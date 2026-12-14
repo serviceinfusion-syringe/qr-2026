@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'self'; frame-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow, noarchive"><meta name="referrer" content="no-referrer"><title>DeltaM</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;
+background:#f6f7f9;color:#3b4250}main{max-width:26rem;padding:24px;text-align:center}p{margin:.4em 0}small{opacity:.75}
+@media(prefers-color-scheme:dark){body{background:#12151b;color:#c9d0dc}}</style></head>
+<body><main id="m"></main><script>
+(function(){
+'use strict';
+var box=document.getElementById('m');
+function say(th,en){box.textContent='';var p=document.createElement('p'),s=document.createElement('small');
+  p.textContent=th;s.textContent=en;box.appendChild(p);box.appendChild(s);}
+function none(){say('ไม่พบหน้านี้ — หากเพิ่งพิมพ์ใบ ลองสแกนอีกครั้งในอีกสักครู่','Page not found — if the report was just printed, scan again in a little while');}
+function gone(){say('หน้านี้หมดอายุแล้ว','This page has expired');}
+function bytes(t){t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';var b=atob(t),a=new Uint8Array(b.length);
+  for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
+function hex(a){return Array.prototype.map.call(a,function(v){return('0'+v.toString(16)).slice(-2)}).join('');}
+window.addEventListener('hashchange',function(){location.reload()});
+var m=/^#(\d{4})([A-Za-z0-9_-]{43})$/.exec(location.hash);
+if(!m){say('เปิดดูผลได้จาก QR Code บนใบรายงานเท่านั้น','Results open from the QR code on the report');return;}
+if(!(window.crypto&&crypto.subtle&&window.DecompressionStream)){
+  say('เบราว์เซอร์นี้เก่าเกินไป กรุณาอัปเดตหรือใช้เบราว์เซอร์อื่น','This browser is too old — please update it or use another one');return;}
+say('กำลังเปิด…','Opening…');
+(async function(){
+  var enc=new TextEncoder(),salt=enc.encode('DeltaM-QR-v1'),now=new Date();
+  var base=await crypto.subtle.importKey('raw',bytes(m[2]),'HKDF',false,['deriveBits','deriveKey']);
+  function kdf(info){return {name:'HKDF',hash:'SHA-256',salt:salt,info:enc.encode(info)};}
+  var name=hex(new Uint8Array(await crypto.subtle.deriveBits(kdf('name'),base,128)));
+  var key=await crypto.subtle.deriveKey(kdf('key'),base,{name:'AES-GCM',length:256},false,['decrypt']);
+  var path='d/'+m[1]+'/'+name+'.txt',res,font;
+  try{
+    var font_=fetch('f.css').then(function(r){return r.ok?r.text():'';}).catch(function(){return '';});
+    res=await fetch(path,{cache:'no-cache',credentials:'omit'});font=await font_;
+  }catch(e){say('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่','No connection — check the internet and try again');return;}
+  if(!res.ok){
+    if(m[1]!=='0000'&&+m[1]<(now.getFullYear()%100)*100+now.getMonth()+1)gone();else none();return;}
+  var page;
+  try{
+    var data=bytes((await res.text()).trim());
+    var plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:enc.encode(path)},key,data.slice(12));
+    page=JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  }catch(e){none();return;}
+  var today=now.getFullYear()+'-'+('0'+(now.getMonth()+1)).slice(-2)+'-'+('0'+now.getDate()).slice(-2);
+  if(page.expires&&today>page.expires){gone();return;}
+  document.open();document.write(page.html.replace('/*DMF*/',function(){return font;}));document.close();
+})().catch(none);
+})();
+</script></body></html>
